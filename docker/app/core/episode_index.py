@@ -146,10 +146,42 @@ def is_dub(version: str | None) -> bool:
     return bool(version) and "Dub" in version
 
 
+def summary_by_kind(ep: dict) -> dict[str, dict]:
+    """What each source kind has of an episode. One Pace may only have it
+    subtitled while Muhn Pace has the dub, so the two must not be mixed."""
+    out: dict[str, dict] = {}
+    for src in ep.get("sources", []):
+        info = out.setdefault(src.get("kind", ""), {
+            "has_sub": False, "has_dub": False, "size_bytes": 0})
+        if is_dub(src.get("version")):
+            info["has_dub"] = True
+        elif src.get("version"):
+            info["has_sub"] = True
+        info["size_bytes"] = max(info["size_bytes"],
+                                 int(src.get("size_bytes", 0) or 0))
+    return out
+
+
 def is_sub_fallback(src: dict | None, version_pref: str) -> bool:
     """True when a Dub was asked for but `src` is the subtitled release."""
     return bool(src and src.get("version") and is_dub(version_pref)
                 and not is_dub(src["version"]))
+
+
+def other_quality(src: dict | None, quality_pref: str) -> str | None:
+    """The quality `src` really has when it isn't the one asked for.
+    Labels that name no resolution (Muhn's "varies") don't count."""
+    quality = (src or {}).get("quality") or ""
+    return quality if quality_rank(quality) and quality != quality_pref else None
+
+
+def is_quality_fallback(src: dict | None, version_pref: str,
+                        quality_pref: str) -> bool:
+    """True when `src` is the version asked for, only in another quality.
+    The subtitled stand-in for a Dub is a choice of its own, whatever
+    quality it comes in, so it doesn't count here."""
+    return (other_quality(src, quality_pref) is not None
+            and not is_sub_fallback(src, version_pref))
 
 
 def best_source_for(ep: dict, kind: str, version_pref: str,

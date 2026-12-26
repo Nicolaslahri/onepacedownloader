@@ -217,9 +217,11 @@ function renderEpisodes() {
       const available = (ep.kinds || []).includes(activeSource);
       const key = `s${String(seasonNum).padStart(2, "0")}e${String(ep.num).padStart(2, "0")}`;
       const isSaved = savedKeys.has(key);
+      // Only what this tab's source has: the dub may be on another one.
+      const info = (ep.by_kind || {})[activeSource] || {};
       let tags = "";
-      if (ep.has_sub) tags += '<span class="tag tag-sub">Sub</span>';
-      if (ep.has_dub) tags += '<span class="tag tag-dub">Dub</span>';
+      if (info.has_sub) tags += '<span class="tag tag-sub">Sub</span>';
+      if (info.has_dub) tags += '<span class="tag tag-dub">Dub</span>';
       if (isSaved)   tags += '<span class="tag tag-saved" title="Already on disk">✓ Saved</span>';
       const checkOrLabel = available
         ? `<input type="checkbox" data-num="${ep.num}" />`
@@ -231,7 +233,7 @@ function renderEpisodes() {
         <span class="ep-num">${String(ep.num).padStart(2, "0")}</span>
         <span class="ep-title" title="${escapeAttr(ep.canonical_title || ep.title)}">${esc(ep.canonical_title || ep.title)}</span>
         <span class="ep-tags">${tags}</span>
-        <span class="ep-size">${ep.size || ""}</span>
+        <span class="ep-size">${info.size_bytes ? fmtBytes(info.size_bytes) : ""}</span>
       </div>`;
     })
     .join("");
@@ -365,32 +367,40 @@ async function downloadSelected() {
   };
   let est = await fetchEstimate();
 
-  const missingNote = est.missing
-    ? `<div class="row"><span class="key">Unavailable</span> <span class="val" style="color:var(--red-soft)">${est.missing} episode${est.missing !== 1 ? "s" : ""} have no ${esc(activeSource)} source — will be skipped</span></div>`
-    : "";
-  // A Dub was picked but some episodes only exist subtitled: say so, and
-  // let the user choose instead of silently swapping the audio language.
-  let allowSubs = false;
-  try { allowSubs = localStorage.getItem("allowSubFallback") === "1"; } catch (e) {}
+  // A Dub was picked but some episodes only exist subtitled: take those
+  // subtitled, but say so and let the user skip them instead.
+  let allowSubs = true;
+  try { allowSubs = localStorage.getItem("allowSubFallback") !== "0"; } catch (e) {}
+  // Same for episodes that don't exist in the picked quality.
+  let allowOther = false;
+  try { allowOther = localStorage.getItem("allowOtherQuality") === "1"; } catch (e) {}
   const savedNote = savedNums.length
     ? `<div class="row sub-only"><span class="key">In library</span> <span class="val">
          <label class="sub-only-toggle"><input type="checkbox" id="skipSavedChk" checked> Skip the ${savedNums.length} episode${savedNums.length !== 1 ? "s" : ""} you already have</label>
        </span></div>`
     : "";
-  const subOnly = est.sub_only || 0;
-  const subOnlyNote = subOnly
-    ? `<div class="row sub-only"><span class="key">No dub yet</span> <span class="val">
-         <span id="subOnlyText"></span>
-         <label class="sub-only-toggle"><input type="checkbox" id="allowSubsChk"${allowSubs ? " checked" : ""}> Get the subtitled version of those instead</label>
-       </span></div>`
-    : "";
+  // Version and quality can be changed here for this download only; the
+  // defaults in Settings stay as they are.
+  const select = (id, values, current) =>
+    `<select id="${id}">${(values && values.length ? values : [current]).map((v) =>
+      `<option value="${escapeAttr(v)}"${v === current ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
+  const versionField = activeSource === "muhn"
+    ? esc(version)
+    : select("confirmVersion", settings.available_versions, version);
 
+  const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
   const counts = () => {
-    const extra = allowSubs ? est.sub_only || 0 : 0;
-    return {
-      n: (est.matched || 0) + extra,
-      bytes: (est.total_bytes || 0) + (allowSubs ? est.sub_only_bytes || 0 : 0),
-    };
+    let n = est.matched || 0;
+    let bytes = est.total_bytes || 0;
+    if (!allowOther) {
+      n -= sum(est.other_quality);
+      bytes -= est.other_quality_bytes || 0;
+    }
+    if (allowSubs) {
+      n += est.sub_only || 0;
+      bytes += est.sub_only_bytes || 0;
+    }
+    return { n, bytes };
   };
   const plural = (n) => `${n} episode${n !== 1 ? "s" : ""}`;
 
@@ -400,21 +410,29 @@ async function downloadSelected() {
       <div class="confirm-summary">
         <div class="row"><span class="key">Arc</span>     <span class="val">${esc(activeArc)}</span></div>
         <div class="row"><span class="key">Source</span>  <span class="val">${esc(activeSource === "muhn" ? "Muhn Pace" : "One Pace")}</span></div>
-        <div class="row"><span class="key">Version</span> <span class="val">${esc(version)}</span></div>
-        <div class="row"><span class="key">Quality</span> <span class="val">${esc(quality)}</span></div>
-        ${missingNote}
+        <div class="row"><span class="key">Version</span> <span class="val">${versionField}</span></div>
+        <div class="row"><span class="key">Quality</span> <span class="val">${select("confirmQuality", settings.available_qualities, quality)}</span></div>
+        <div class="row" id="missingRow"><span class="key">Unavailable</span> <span class="val" id="missingText" style="color:var(--red-soft)"></span></div>
         ${savedNote}
-        ${subOnlyNote}
+        <div class="row sub-only" id="otherQualityRow"><span class="key">Other quality</span> <span class="val">
+          <span id="otherQualityText"></span>
+          <label class="sub-only-toggle"><input type="checkbox" id="allowOtherChk"${allowOther ? " checked" : ""}> <span id="allowOtherLabel"></span></label>
+        </span></div>
+        <div class="row sub-only" id="subOnlyRow"><span class="key">No dub yet</span> <span class="val">
+          <span id="subOnlyText"></span>
+          <span id="muhnDubText"></span>
+          <label class="sub-only-toggle"><input type="checkbox" id="allowSubsChk"${allowSubs ? " checked" : ""}> Get the subtitled version of those instead</label>
+        </span></div>
         <div class="row"><span class="key">Total size</span> <span class="size-big" id="confirmSize"></span></div>
+        <div class="confirm-hint" id="confirmHint" role="status"></div>
       </div>`,
     okText: "Start download",
     onOk: async () => {
       const { n } = counts();
-      if (!n) return toast("Nothing to download with these settings", "error");
       try {
         await api("/api/downloads", {
           method: "POST",
-          body: JSON.stringify({ ...wanted(), allow_subs: allowSubs }),
+          body: JSON.stringify({ ...wanted(), allow_subs: allowSubs, allow_other_quality: allowOther }),
         });
         toast(`Download started: ${activeArc} (${plural(n)})`, "info");
       } catch (e) {
@@ -423,32 +441,94 @@ async function downloadSelected() {
     },
   });
 
+  const okBtn = document.getElementById("confirmOkBtn");
+  const showRow = (id, on) => {
+    document.getElementById(id).style.display = on ? "" : "none";
+  };
   const render = () => {
     const { n, bytes } = counts();
-    document.getElementById("confirmTitle").textContent = `Download ${plural(n)}`;
+    const subOnly = est.sub_only || 0;
+    const missing = est.missing || 0;
+    const others = Object.entries(est.other_quality || {});
+    document.getElementById("confirmTitle").textContent =
+      n ? `Download ${plural(n)}`
+        : others.length ? `Not available in ${payload.quality}`
+        : subOnly ? "Only subtitled on One Pace" : "Nothing to download";
     document.getElementById("confirmSize").textContent = bytes ? fmtBytes(bytes) : "—";
-    const t = document.getElementById("subOnlyText");
-    if (t) {
-      t.textContent = `${plural(est.sub_only || 0)} only exist with Japanese audio and English subtitles — ` +
-        (allowSubs ? "those will be downloaded subtitled." : "those will be skipped.");
-    }
+    okBtn.disabled = !n;
+
+    showRow("missingRow", missing);
+    document.getElementById("missingText").textContent =
+      `${plural(missing)} ha${missing !== 1 ? "ve" : "s"} no ${activeSource} source — will be skipped`;
+
+    // The picked version, but only in another quality.
+    showRow("otherQualityRow", others.length);
+    document.getElementById("otherQualityText").textContent =
+      `Not available in ${payload.quality}: ` +
+      others.map(([q, c]) => `${plural(c)} (${q})`).join(", ") +
+      (allowOther ? " — using that instead." : " — will be skipped.");
+    const otherLabel =
+      `Get those in ${others.length === 1 ? others[0][0] : "the available quality"} instead`;
+    document.getElementById("allowOtherLabel").textContent = otherLabel;
+
+    // No dub at all. One tick is enough, so name the quality right here.
+    const subQ = Object.entries(est.sub_only_other_quality || {});
+    const subQText = !subQ.length ? ""
+      : subQ[0][1] === subOnly ? `, in ${subQ[0][0]}`
+      : ` (${subQ.map(([q, c]) => `${c} in ${q}`).join(", ")})`;
+    showRow("subOnlyRow", subOnly);
+    document.getElementById("subOnlyText").textContent =
+      `${plural(subOnly)} only exist${subOnly !== 1 ? "" : "s"} with Japanese audio and English subtitles${subQText} — ` +
+      (allowSubs ? "using the subtitled version." : "will be skipped.");
+
+    // Muhn Pace may have the dub One Pace lacks.
+    const picked = wanted().episode_nums;
+    const onMuhn = episodes.filter((ep) => {
+      const by = ep.by_kind || {};
+      return picked.includes(ep.num) && by.onepace && !by.onepace.has_dub
+        && by.muhn && by.muhn.has_dub;
+    }).length;
+    document.getElementById("muhnDubText").textContent =
+      !subOnly || !onMuhn ? ""
+        : onMuhn < subOnly ? `${onMuhn} of them ${onMuhn !== 1 ? "are" : "is"} dubbed on the Muhn Pace tab.`
+        : "Dubbed version available on the Muhn Pace tab.";
+
+    // Nothing to download yet: name the boxes that would change that.
+    const need = [];
+    if (!n && others.length) need.push(otherLabel);
+    if (!n && subOnly) need.push("Get the subtitled version of those instead");
+    showRow("confirmHint", need.length);
+    document.getElementById("confirmHint").textContent =
+      `To start the download, tick ${need.map((l) => `“${l}”`).join(" or ")}.`;
   };
-  const skipChk = document.getElementById("skipSavedChk");
-  if (skipChk) {
-    skipChk.onchange = async () => {
-      skipSaved = skipChk.checked;
-      est = await fetchEstimate();
-      render();
-    };
-  }
-  const chk = document.getElementById("allowSubsChk");
-  if (chk) {
-    chk.onchange = () => {
-      allowSubs = chk.checked;
-      try { localStorage.setItem("allowSubFallback", allowSubs ? "1" : "0"); } catch (e) {}
-      render();
-    };
-  }
+
+  // Only the latest answer counts when the choices change quickly.
+  let latest = 0;
+  const refresh = async () => {
+    const mine = ++latest;
+    okBtn.disabled = true;
+    const fresh = await fetchEstimate();
+    if (mine !== latest) return;
+    est = fresh;
+    render();
+  };
+  const onChange = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.onchange = () => fn(el);
+  };
+  onChange("confirmVersion", (el) => { payload.version = el.value; refresh(); });
+  onChange("confirmQuality", (el) => { payload.quality = el.value; refresh(); });
+  onChange("skipSavedChk", (el) => { skipSaved = el.checked; refresh(); });
+  onChange("allowSubsChk", (el) => {
+    allowSubs = el.checked;
+    try { localStorage.setItem("allowSubFallback", allowSubs ? "1" : "0"); } catch (e) {}
+    render();
+  });
+  onChange("allowOtherChk", (el) => {
+    allowOther = el.checked;
+    try { localStorage.setItem("allowOtherQuality", allowOther ? "1" : "0"); } catch (e) {}
+    render();
+  });
   render();
 }
 
@@ -865,6 +945,7 @@ function confirmDialog({ title, body, okText, onOk }) {
   document.getElementById("confirmBody").innerHTML = body;
   const ok = document.getElementById("confirmOkBtn");
   ok.textContent = okText || "Confirm";
+  ok.disabled = false;
   ok.onclick = () => { closeConfirm(); onOk && onOk(); };
   document.getElementById("confirmModal").classList.add("active");
 }

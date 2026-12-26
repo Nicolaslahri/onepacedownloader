@@ -67,6 +67,38 @@ def test_dub_never_becomes_subtitles_without_permission():
     assert dk_idx.is_sub_fallback(s, "English Dub")
 
 
+def test_other_quality_reports_only_a_real_substitution():
+    ep = {"sources": [_src("English Subtitles", "720p", "s720")]}
+    s = dk_idx.best_source_for(ep, "onepace", "English Dub", "480p")
+    assert dk_idx.other_quality(s, "480p") == "720p"
+    assert dk_idx.other_quality(s, "720p") is None
+    assert dk_idx.other_quality({"kind": "muhn"}, "480p") is None
+    assert dk_idx.other_quality({"quality": "varies"}, "480p") is None
+    assert dk_idx.other_quality(None, "480p") is None
+
+
+def test_quality_choice_does_not_apply_to_the_subtitled_stand_in():
+    sub = _src("English Subtitles", "720p", "s720")
+    dub = _src("English Dub", "720p", "d720")
+    assert dk_idx.is_quality_fallback(dub, "English Dub", "480p")
+    assert dk_idx.is_quality_fallback(sub, "English Subtitles", "480p")
+    assert not dk_idx.is_quality_fallback(dub, "English Dub", "720p")
+    assert not dk_idx.is_quality_fallback(sub, "English Dub", "480p")
+
+
+def test_summary_keeps_the_sources_apart():
+    ep = {"sources": [
+        {**_src("English Subtitles", "720p", "a"), "size_bytes": 10},
+        {"kind": "muhn", "version": "English Dub", "size_bytes": 20},
+        {"kind": "usenet", "quality": "1080p"},
+    ]}
+    assert dk_idx.summary_by_kind(ep) == {
+        "onepace": {"has_sub": True, "has_dub": False, "size_bytes": 10},
+        "muhn": {"has_sub": False, "has_dub": True, "size_bytes": 20},
+        "usenet": {"has_sub": False, "has_dub": False, "size_bytes": 0},
+    }
+
+
 def test_dedupe_sources_keeps_first_copy_of_a_file():
     srcs = [_src("English Subtitles", "1080p", "x"),
             _src("English Subtitles", "720p", "x"),
