@@ -369,6 +369,9 @@ async function downloadSelected() {
   // let the user choose instead of silently swapping the audio language.
   let allowSubs = false;
   try { allowSubs = localStorage.getItem("allowSubFallback") === "1"; } catch (e) {}
+  // Same for episodes that don't exist in the picked quality.
+  let allowOther = false;
+  try { allowOther = localStorage.getItem("allowOtherQuality") === "1"; } catch (e) {}
   const savedNote = savedNums.length
     ? `<div class="row sub-only"><span class="key">In library</span> <span class="val">
          <label class="sub-only-toggle"><input type="checkbox" id="skipSavedChk" checked> Skip the ${savedNums.length} episode${savedNums.length !== 1 ? "s" : ""} you already have</label>
@@ -384,11 +387,22 @@ async function downloadSelected() {
     : select("confirmVersion", settings.available_versions, version);
 
   const counts = () => {
-    const extra = allowSubs ? est.sub_only || 0 : 0;
-    return {
-      n: (est.matched || 0) + extra,
-      bytes: (est.total_bytes || 0) + (allowSubs ? est.sub_only_bytes || 0 : 0),
-    };
+    const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
+    let n = est.matched || 0;
+    let bytes = est.total_bytes || 0;
+    if (!allowOther) {
+      n -= sum(est.other_quality);
+      bytes -= est.other_quality_bytes || 0;
+    }
+    if (allowSubs) {
+      n += est.sub_only || 0;
+      bytes += est.sub_only_bytes || 0;
+      if (!allowOther) {
+        n -= sum(est.sub_only_other_quality);
+        bytes -= est.sub_only_other_quality_bytes || 0;
+      }
+    }
+    return { n, bytes };
   };
   const plural = (n) => `${n} episode${n !== 1 ? "s" : ""}`;
 
@@ -406,7 +420,10 @@ async function downloadSelected() {
           <span id="subOnlyText"></span>
           <label class="sub-only-toggle"><input type="checkbox" id="allowSubsChk"${allowSubs ? " checked" : ""}> Get the subtitled version of those instead</label>
         </span></div>
-        <div class="row sub-only" id="otherQualityRow"><span class="key">Other quality</span> <span class="val" id="otherQualityText"></span></div>
+        <div class="row sub-only" id="otherQualityRow"><span class="key">Other quality</span> <span class="val">
+          <span id="otherQualityText"></span>
+          <label class="sub-only-toggle"><input type="checkbox" id="allowOtherChk"${allowOther ? " checked" : ""}> <span id="allowOtherLabel"></span></label>
+        </span></div>
         <div class="row"><span class="key">Total size</span> <span class="size-big" id="confirmSize"></span></div>
       </div>`,
     okText: "Start download",
@@ -415,7 +432,7 @@ async function downloadSelected() {
       try {
         await api("/api/downloads", {
           method: "POST",
-          body: JSON.stringify({ ...wanted(), allow_subs: allowSubs }),
+          body: JSON.stringify({ ...wanted(), allow_subs: allowSubs, allow_other_quality: allowOther }),
         });
         toast(`Download started: ${activeArc} (${plural(n)})`, "info");
       } catch (e) {
@@ -434,7 +451,9 @@ async function downloadSelected() {
     const missing = est.missing || 0;
     document.getElementById("confirmTitle").textContent =
       n ? `Download ${plural(n)}`
-        : subOnly ? "Only available subtitled" : "Nothing to download";
+        : subOnly && !allowSubs ? "Only available subtitled"
+        : est.matched || subOnly ? `Not available in ${payload.quality}`
+        : "Nothing to download";
     document.getElementById("confirmSize").textContent = bytes ? fmtBytes(bytes) : "—";
     okBtn.disabled = !n;
 
@@ -445,7 +464,7 @@ async function downloadSelected() {
     showRow("subOnlyRow", subOnly);
     document.getElementById("subOnlyText").textContent =
       `${plural(subOnly)} only exist${subOnly !== 1 ? "" : "s"} with Japanese audio and English subtitles — ` +
-      (allowSubs ? "will be downloaded subtitled." : "will be skipped.");
+      (allowSubs ? "using the subtitled version." : "will be skipped.");
 
     // Episodes missing in the picked quality come in another one. Name it
     // for the subtitled ones too, even before they are ticked.
@@ -457,7 +476,10 @@ async function downloadSelected() {
     showRow("otherQualityRow", list.length);
     document.getElementById("otherQualityText").textContent =
       `Not available in ${payload.quality}: ` +
-      list.map(([q, c]) => `${plural(c)} in ${q} instead`).join(", ");
+      list.map(([q, c]) => `${plural(c)} (${q})`).join(", ") +
+      (allowOther ? " — using that instead." : " — will be skipped.");
+    document.getElementById("allowOtherLabel").textContent =
+      `Get those in ${list.length === 1 ? list[0][0] : "the available quality"} instead`;
   };
 
   // Only the latest answer counts when the choices change quickly.
@@ -480,6 +502,11 @@ async function downloadSelected() {
   onChange("allowSubsChk", (el) => {
     allowSubs = el.checked;
     try { localStorage.setItem("allowSubFallback", allowSubs ? "1" : "0"); } catch (e) {}
+    render();
+  });
+  onChange("allowOtherChk", (el) => {
+    allowOther = el.checked;
+    try { localStorage.setItem("allowOtherQuality", allowOther ? "1" : "0"); } catch (e) {}
     render();
   });
   render();

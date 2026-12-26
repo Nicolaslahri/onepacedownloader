@@ -46,6 +46,7 @@ def start_download(req: DownloadRequest):
         version=req.version,
         quality=req.quality,
         allow_subs=req.allow_subs,
+        allow_other_quality=req.allow_other_quality,
         index=index,
     )
     return {"job_id": job_id}
@@ -66,20 +67,23 @@ def estimate(req: DownloadRequest) -> DownloadEstimate:
             continue
         src = best_source_for(ep, req.source, req.version, req.quality)
         size = int((src or {}).get("size_bytes", 0) or 0)
+        other = other_quality(src, req.quality)
         if is_sub_fallback(src, req.version):
             est.sub_only += 1
             est.sub_only_bytes += size
-            by_quality = est.sub_only_other_quality
+            if other:
+                by_quality = est.sub_only_other_quality
+                by_quality[other] = by_quality.get(other, 0) + 1
+                est.sub_only_other_quality_bytes += size
         elif src:
             est.matched += 1
             est.total_bytes += size
-            by_quality = est.other_quality
+            if other:
+                by_quality = est.other_quality
+                by_quality[other] = by_quality.get(other, 0) + 1
+                est.other_quality_bytes += size
         else:
             est.missing += 1
-            continue
-        other = other_quality(src, req.quality)
-        if other:
-            by_quality[other] = by_quality.get(other, 0) + 1
     return est
 
 

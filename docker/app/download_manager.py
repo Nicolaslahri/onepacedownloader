@@ -9,7 +9,7 @@ import uuid
 
 from .config import MEDIA_DIR, load_config
 from .core.downloader import Downloader, DownloadCancelled
-from .core.episode_index import best_source_for
+from .core.episode_index import best_source_for, other_quality
 from .core.log import log
 from .core.models import DownloadStatus
 from .core.organize import organize_for_plex
@@ -19,7 +19,8 @@ class _Job:
     """Internal representation of a queued/active download."""
     def __init__(self, *, job_id: str, arc: dict, episodes: list[dict],
                  source_kind: str, version: str, quality: str,
-                 index: dict, allow_subs: bool = False):
+                 index: dict, allow_subs: bool = False,
+                 allow_other_quality: bool = True):
         self.id = job_id
         self.arc = arc
         self.episodes = episodes
@@ -27,6 +28,7 @@ class _Job:
         self.version = version
         self.quality = quality
         self.allow_subs = allow_subs
+        self.allow_other_quality = allow_other_quality
         self.index = index
         self.status = "queued"
         self.progress = 0.0
@@ -75,12 +77,14 @@ class DownloadManager:
 
     def enqueue(self, *, arc: dict, episodes: list[dict],
                 source_kind: str, version: str, quality: str,
-                index: dict, allow_subs: bool = False) -> str:
+                index: dict, allow_subs: bool = False,
+                allow_other_quality: bool = True) -> str:
         job_id = uuid.uuid4().hex[:12]
         job = _Job(
             job_id=job_id, arc=arc, episodes=episodes,
             source_kind=source_kind, version=version, quality=quality,
             index=index, allow_subs=allow_subs,
+            allow_other_quality=allow_other_quality,
         )
         with self._lock:
             self._jobs[job_id] = job
@@ -163,6 +167,13 @@ class DownloadManager:
                 if not src:
                     msg = (f"Episode {ep.get('num', '?')}: no "
                            f"{job.version} source, skipped")
+                    log(f"  {msg}")
+                    job.warnings.append(msg)
+                    continue
+                other = other_quality(src, job.quality)
+                if other and not job.allow_other_quality:
+                    msg = (f"Episode {ep.get('num', '?')}: not available in "
+                           f"{job.quality} (available in {other}), skipped")
                     log(f"  {msg}")
                     job.warnings.append(msg)
                     continue
