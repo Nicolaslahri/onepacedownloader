@@ -365,10 +365,10 @@ async function downloadSelected() {
   };
   let est = await fetchEstimate();
 
-  // A Dub was picked but some episodes only exist subtitled: say so, and
-  // let the user choose instead of silently swapping the audio language.
-  let allowSubs = false;
-  try { allowSubs = localStorage.getItem("allowSubFallback") === "1"; } catch (e) {}
+  // A Dub was picked but some episodes only exist subtitled: take those
+  // subtitled, but say so and let the user skip them instead.
+  let allowSubs = true;
+  try { allowSubs = localStorage.getItem("allowSubFallback") !== "0"; } catch (e) {}
   // Same for episodes that don't exist in the picked quality.
   let allowOther = false;
   try { allowOther = localStorage.getItem("allowOtherQuality") === "1"; } catch (e) {}
