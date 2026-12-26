@@ -146,6 +146,22 @@ def is_dub(version: str | None) -> bool:
     return bool(version) and "Dub" in version
 
 
+def summary_by_kind(ep: dict) -> dict[str, dict]:
+    """What each source kind has of an episode. One Pace may only have it
+    subtitled while Muhn Pace has the dub, so the two must not be mixed."""
+    out: dict[str, dict] = {}
+    for src in ep.get("sources", []):
+        info = out.setdefault(src.get("kind", ""), {
+            "has_sub": False, "has_dub": False, "size_bytes": 0})
+        if is_dub(src.get("version")):
+            info["has_dub"] = True
+        elif src.get("version"):
+            info["has_sub"] = True
+        info["size_bytes"] = max(info["size_bytes"],
+                                 int(src.get("size_bytes", 0) or 0))
+    return out
+
+
 def is_sub_fallback(src: dict | None, version_pref: str) -> bool:
     """True when a Dub was asked for but `src` is the subtitled release."""
     return bool(src and src.get("version") and is_dub(version_pref)

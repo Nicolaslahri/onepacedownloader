@@ -217,9 +217,11 @@ function renderEpisodes() {
       const available = (ep.kinds || []).includes(activeSource);
       const key = `s${String(seasonNum).padStart(2, "0")}e${String(ep.num).padStart(2, "0")}`;
       const isSaved = savedKeys.has(key);
+      // Only what this tab's source has: the dub may be on another one.
+      const info = (ep.by_kind || {})[activeSource] || {};
       let tags = "";
-      if (ep.has_sub) tags += '<span class="tag tag-sub">Sub</span>';
-      if (ep.has_dub) tags += '<span class="tag tag-dub">Dub</span>';
+      if (info.has_sub) tags += '<span class="tag tag-sub">Sub</span>';
+      if (info.has_dub) tags += '<span class="tag tag-dub">Dub</span>';
       if (isSaved)   tags += '<span class="tag tag-saved" title="Already on disk">✓ Saved</span>';
       const checkOrLabel = available
         ? `<input type="checkbox" data-num="${ep.num}" />`
@@ -231,7 +233,7 @@ function renderEpisodes() {
         <span class="ep-num">${String(ep.num).padStart(2, "0")}</span>
         <span class="ep-title" title="${escapeAttr(ep.canonical_title || ep.title)}">${esc(ep.canonical_title || ep.title)}</span>
         <span class="ep-tags">${tags}</span>
-        <span class="ep-size">${ep.size || ""}</span>
+        <span class="ep-size">${info.size_bytes ? fmtBytes(info.size_bytes) : ""}</span>
       </div>`;
     })
     .join("");
@@ -418,6 +420,7 @@ async function downloadSelected() {
         </span></div>
         <div class="row sub-only" id="subOnlyRow"><span class="key">No dub yet</span> <span class="val">
           <span id="subOnlyText"></span>
+          <span id="muhnDubText"></span>
           <label class="sub-only-toggle"><input type="checkbox" id="allowSubsChk"${allowSubs ? " checked" : ""}> Get the subtitled version of those instead</label>
         </span></div>
         <div class="row"><span class="key">Total size</span> <span class="size-big" id="confirmSize"></span></div>
@@ -450,7 +453,7 @@ async function downloadSelected() {
     document.getElementById("confirmTitle").textContent =
       n ? `Download ${plural(n)}`
         : others.length ? `Not available in ${payload.quality}`
-        : subOnly ? "Only available subtitled" : "Nothing to download";
+        : subOnly ? "Only subtitled on One Pace" : "Nothing to download";
     document.getElementById("confirmSize").textContent = bytes ? fmtBytes(bytes) : "—";
     okBtn.disabled = !n;
 
@@ -477,6 +480,18 @@ async function downloadSelected() {
     document.getElementById("subOnlyText").textContent =
       `${plural(subOnly)} only exist${subOnly !== 1 ? "" : "s"} with Japanese audio and English subtitles${subQText} — ` +
       (allowSubs ? "using the subtitled version." : "will be skipped.");
+
+    // Muhn Pace may have the dub One Pace lacks.
+    const picked = wanted().episode_nums;
+    const onMuhn = episodes.filter((ep) => {
+      const by = ep.by_kind || {};
+      return picked.includes(ep.num) && by.onepace && !by.onepace.has_dub
+        && by.muhn && by.muhn.has_dub;
+    }).length;
+    document.getElementById("muhnDubText").textContent =
+      !subOnly || !onMuhn ? ""
+        : onMuhn < subOnly ? `${onMuhn} of them ${onMuhn !== 1 ? "are" : "is"} dubbed on the Muhn Pace tab.`
+        : "Dubbed version available on the Muhn Pace tab.";
 
     // Nothing to download yet: name the boxes that would change that.
     const need = [];

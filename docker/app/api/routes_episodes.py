@@ -5,7 +5,11 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from ..core.downloader import fmt_bytes
-from ..core.episode_index import episode_title, load_episode_index
+from ..core.episode_index import (
+    episode_title,
+    load_episode_index,
+    summary_by_kind,
+)
 
 router = APIRouter(prefix="/api/arcs", tags=["episodes"])
 
@@ -43,6 +47,7 @@ def list_episodes(arc_title: str):
                     "has_sub": "English Subtitles" in versions,
                     "has_dub": "English Dub" in versions,
                     "kinds": sorted(kinds),
+                    "by_kind": summary_by_kind(ep),
                     "qualities": sorted(
                         qualities,
                         key=lambda q: int(q.replace("p", ""))
