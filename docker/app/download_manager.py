@@ -9,7 +9,7 @@ import uuid
 
 from .config import MEDIA_DIR, load_config
 from .core.downloader import Downloader, DownloadCancelled
-from .core.episode_index import best_source_for, other_quality
+from .core.episode_index import best_source_for, is_quality_fallback
 from .core.log import log
 from .core.models import DownloadStatus
 from .core.organize import organize_for_plex
@@ -170,10 +170,10 @@ class DownloadManager:
                     log(f"  {msg}")
                     job.warnings.append(msg)
                     continue
-                other = other_quality(src, job.quality)
-                if other and not job.allow_other_quality:
+                if (not job.allow_other_quality and is_quality_fallback(
+                        src, job.version, job.quality)):
                     msg = (f"Episode {ep.get('num', '?')}: not available in "
-                           f"{job.quality} (available in {other}), skipped")
+                           f"{job.quality} (available in {src['quality']}), skipped")
                     log(f"  {msg}")
                     job.warnings.append(msg)
                     continue

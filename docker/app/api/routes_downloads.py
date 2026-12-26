@@ -74,7 +74,6 @@ def estimate(req: DownloadRequest) -> DownloadEstimate:
             if other:
                 by_quality = est.sub_only_other_quality
                 by_quality[other] = by_quality.get(other, 0) + 1
-                est.sub_only_other_quality_bytes += size
         elif src:
             est.matched += 1
             est.total_bytes += size

@@ -16,7 +16,8 @@ class DownloadRequest(BaseModel):
     # have no dub yet. Off means those are skipped.
     allow_subs: bool = False
     # Also take episodes that don't exist in the picked quality in the one
-    # they do come in. Off means those are skipped.
+    # they do come in. Off means those are skipped. Doesn't apply to what
+    # allow_subs brings in: that comes in whatever quality there is.
     allow_other_quality: bool = True
 
 
@@ -64,11 +65,10 @@ class DownloadEstimate(BaseModel):
     sub_only_bytes: int = 0
     # Episodes that don't exist in the picked quality, counted by the
     # quality they come in instead, e.g. {"720p": 3}. Included in the figures
-    # above; taken off again when allow_other_quality is off.
+    # above; the first is taken off again when allow_other_quality is off.
     other_quality: dict[str, int] = {}
     other_quality_bytes: int = 0
     sub_only_other_quality: dict[str, int] = {}
-    sub_only_other_quality_bytes: int = 0
 
 
 class UsenetSendRequest(BaseModel):

@@ -397,10 +397,6 @@ async function downloadSelected() {
     if (allowSubs) {
       n += est.sub_only || 0;
       bytes += est.sub_only_bytes || 0;
-      if (!allowOther) {
-        n -= sum(est.sub_only_other_quality);
-        bytes -= est.sub_only_other_quality_bytes || 0;
-      }
     }
     return { n, bytes };
   };
@@ -416,13 +412,13 @@ async function downloadSelected() {
         <div class="row"><span class="key">Quality</span> <span class="val">${select("confirmQuality", settings.available_qualities, quality)}</span></div>
         <div class="row" id="missingRow"><span class="key">Unavailable</span> <span class="val" id="missingText" style="color:var(--red-soft)"></span></div>
         ${savedNote}
-        <div class="row sub-only" id="subOnlyRow"><span class="key">No dub yet</span> <span class="val">
-          <span id="subOnlyText"></span>
-          <label class="sub-only-toggle"><input type="checkbox" id="allowSubsChk"${allowSubs ? " checked" : ""}> Get the subtitled version of those instead</label>
-        </span></div>
         <div class="row sub-only" id="otherQualityRow"><span class="key">Other quality</span> <span class="val">
           <span id="otherQualityText"></span>
           <label class="sub-only-toggle"><input type="checkbox" id="allowOtherChk"${allowOther ? " checked" : ""}> <span id="allowOtherLabel"></span></label>
+        </span></div>
+        <div class="row sub-only" id="subOnlyRow"><span class="key">No dub yet</span> <span class="val">
+          <span id="subOnlyText"></span>
+          <label class="sub-only-toggle"><input type="checkbox" id="allowSubsChk"${allowSubs ? " checked" : ""}> Get the subtitled version of those instead</label>
         </span></div>
         <div class="row"><span class="key">Total size</span> <span class="size-big" id="confirmSize"></span></div>
         <div class="confirm-hint" id="confirmHint" role="status"></div>
@@ -450,12 +446,11 @@ async function downloadSelected() {
     const { n, bytes } = counts();
     const subOnly = est.sub_only || 0;
     const missing = est.missing || 0;
-    const subOther = sum(est.sub_only_other_quality);
+    const others = Object.entries(est.other_quality || {});
     document.getElementById("confirmTitle").textContent =
       n ? `Download ${plural(n)}`
-        : subOnly && !allowSubs ? "Only available subtitled"
-        : est.matched || subOnly ? `Not available in ${payload.quality}`
-        : "Nothing to download";
+        : others.length ? `Not available in ${payload.quality}`
+        : subOnly ? "Only available subtitled" : "Nothing to download";
     document.getElementById("confirmSize").textContent = bytes ? fmtBytes(bytes) : "—";
     okBtn.disabled = !n;
 
@@ -463,42 +458,33 @@ async function downloadSelected() {
     document.getElementById("missingText").textContent =
       `${plural(missing)} ha${missing !== 1 ? "ve" : "s"} no ${activeSource} source — will be skipped`;
 
-    showRow("subOnlyRow", subOnly);
-    document.getElementById("subOnlyText").textContent =
-      `${plural(subOnly)} only exist${subOnly !== 1 ? "" : "s"} with Japanese audio and English subtitles — ` +
-      (!allowSubs ? "will be skipped."
-        : allowOther || !subOther ? "using the subtitled version."
-        : `${subOther < subOnly ? "not all" : "not"} in ${payload.quality}, see below.`);
-
-    // Episodes missing in the picked quality come in another one. Name it
-    // for the subtitled ones too, even before they are ticked.
-    const others = { ...est.other_quality };
-    for (const [q, c] of Object.entries(est.sub_only_other_quality || {})) {
-      others[q] = (others[q] || 0) + c;
-    }
-    const list = Object.entries(others);
-    showRow("otherQualityRow", list.length);
+    // The picked version, but only in another quality.
+    showRow("otherQualityRow", others.length);
     document.getElementById("otherQualityText").textContent =
       `Not available in ${payload.quality}: ` +
-      list.map(([q, c]) => `${plural(c)} (${q})`).join(", ") +
-      (!allowOther ? " — will be skipped."
-        : allowSubs || !subOther ? " — using that instead."
-        : " — still skipped if only subtitled.");
+      others.map(([q, c]) => `${plural(c)} (${q})`).join(", ") +
+      (allowOther ? " — using that instead." : " — will be skipped.");
     const otherLabel =
-      `Get those in ${list.length === 1 ? list[0][0] : "the available quality"} instead`;
+      `Get those in ${others.length === 1 ? others[0][0] : "the available quality"} instead`;
     document.getElementById("allowOtherLabel").textContent = otherLabel;
 
-    // Nothing to download yet: name the boxes that would change that. An
-    // episode can need both.
+    // No dub at all. One tick is enough, so name the quality right here.
+    const subQ = Object.entries(est.sub_only_other_quality || {});
+    const subQText = !subQ.length ? ""
+      : subQ[0][1] === subOnly ? `, in ${subQ[0][0]}`
+      : ` (${subQ.map(([q, c]) => `${c} in ${q}`).join(", ")})`;
+    showRow("subOnlyRow", subOnly);
+    document.getElementById("subOnlyText").textContent =
+      `${plural(subOnly)} only exist${subOnly !== 1 ? "" : "s"} with Japanese audio and English subtitles${subQText} — ` +
+      (allowSubs ? "using the subtitled version." : "will be skipped.");
+
+    // Nothing to download yet: name the boxes that would change that.
     const need = [];
-    if (!n && est.matched) need.push(otherLabel);
-    else if (!n && subOnly) {
-      if (!allowSubs) need.push("Get the subtitled version of those instead");
-      if (!allowOther && subOther === subOnly) need.push(otherLabel);
-    }
+    if (!n && others.length) need.push(otherLabel);
+    if (!n && subOnly) need.push("Get the subtitled version of those instead");
     showRow("confirmHint", need.length);
     document.getElementById("confirmHint").textContent =
-      `To start the download, tick ${need.map((l) => `“${l}”`).join(" and ")}.`;
+      `To start the download, tick ${need.map((l) => `“${l}”`).join(" or ")}.`;
   };
 
   // Only the latest answer counts when the choices change quickly.

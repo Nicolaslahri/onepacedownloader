@@ -159,6 +159,15 @@ def other_quality(src: dict | None, quality_pref: str) -> str | None:
     return quality if quality_rank(quality) and quality != quality_pref else None
 
 
+def is_quality_fallback(src: dict | None, version_pref: str,
+                        quality_pref: str) -> bool:
+    """True when `src` is the version asked for, only in another quality.
+    The subtitled stand-in for a Dub is a choice of its own, whatever
+    quality it comes in, so it doesn't count here."""
+    return (other_quality(src, quality_pref) is not None
+            and not is_sub_fallback(src, version_pref))
+
+
 def best_source_for(ep: dict, kind: str, version_pref: str,
                     quality_pref: str, *,
                     allow_subs: bool = True) -> dict | None:

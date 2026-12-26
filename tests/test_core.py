@@ -77,6 +77,15 @@ def test_other_quality_reports_only_a_real_substitution():
     assert dk_idx.other_quality(None, "480p") is None
 
 
+def test_quality_choice_does_not_apply_to_the_subtitled_stand_in():
+    sub = _src("English Subtitles", "720p", "s720")
+    dub = _src("English Dub", "720p", "d720")
+    assert dk_idx.is_quality_fallback(dub, "English Dub", "480p")
+    assert dk_idx.is_quality_fallback(sub, "English Subtitles", "480p")
+    assert not dk_idx.is_quality_fallback(dub, "English Dub", "720p")
+    assert not dk_idx.is_quality_fallback(sub, "English Dub", "480p")
+
+
 def test_dedupe_sources_keeps_first_copy_of_a_file():
     srcs = [_src("English Subtitles", "1080p", "x"),
             _src("English Subtitles", "720p", "x"),
