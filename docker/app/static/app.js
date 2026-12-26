@@ -365,9 +365,6 @@ async function downloadSelected() {
   };
   let est = await fetchEstimate();
 
-  const missingNote = est.missing
-    ? `<div class="row"><span class="key">Unavailable</span> <span class="val" style="color:var(--red-soft)">${est.missing} episode${est.missing !== 1 ? "s" : ""} have no ${esc(activeSource)} source — will be skipped</span></div>`
-    : "";
   // A Dub was picked but some episodes only exist subtitled: say so, and
   // let the user choose instead of silently swapping the audio language.
   let allowSubs = false;
@@ -377,13 +374,14 @@ async function downloadSelected() {
          <label class="sub-only-toggle"><input type="checkbox" id="skipSavedChk" checked> Skip the ${savedNums.length} episode${savedNums.length !== 1 ? "s" : ""} you already have</label>
        </span></div>`
     : "";
-  const subOnly = est.sub_only || 0;
-  const subOnlyNote = subOnly
-    ? `<div class="row sub-only"><span class="key">No dub yet</span> <span class="val">
-         <span id="subOnlyText"></span>
-         <label class="sub-only-toggle"><input type="checkbox" id="allowSubsChk"${allowSubs ? " checked" : ""}> Get the subtitled version of those instead</label>
-       </span></div>`
-    : "";
+  // Version and quality can be changed here for this download only; the
+  // defaults in Settings stay as they are.
+  const select = (id, values, current) =>
+    `<select id="${id}">${(values && values.length ? values : [current]).map((v) =>
+      `<option value="${escapeAttr(v)}"${v === current ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
+  const versionField = activeSource === "muhn"
+    ? esc(version)
+    : select("confirmVersion", settings.available_versions, version);
 
   const counts = () => {
     const extra = allowSubs ? est.sub_only || 0 : 0;
@@ -400,17 +398,20 @@ async function downloadSelected() {
       <div class="confirm-summary">
         <div class="row"><span class="key">Arc</span>     <span class="val">${esc(activeArc)}</span></div>
         <div class="row"><span class="key">Source</span>  <span class="val">${esc(activeSource === "muhn" ? "Muhn Pace" : "One Pace")}</span></div>
-        <div class="row"><span class="key">Version</span> <span class="val">${esc(version)}</span></div>
-        <div class="row"><span class="key">Quality</span> <span class="val">${esc(quality)}</span></div>
-        ${missingNote}
+        <div class="row"><span class="key">Version</span> <span class="val">${versionField}</span></div>
+        <div class="row"><span class="key">Quality</span> <span class="val">${select("confirmQuality", settings.available_qualities, quality)}</span></div>
+        <div class="row" id="missingRow"><span class="key">Unavailable</span> <span class="val" id="missingText" style="color:var(--red-soft)"></span></div>
         ${savedNote}
-        ${subOnlyNote}
+        <div class="row sub-only" id="subOnlyRow"><span class="key">No dub yet</span> <span class="val">
+          <span id="subOnlyText"></span>
+          <label class="sub-only-toggle"><input type="checkbox" id="allowSubsChk"${allowSubs ? " checked" : ""}> Get the subtitled version of those instead</label>
+        </span></div>
+        <div class="row sub-only" id="otherQualityRow"><span class="key">Other quality</span> <span class="val" id="otherQualityText"></span></div>
         <div class="row"><span class="key">Total size</span> <span class="size-big" id="confirmSize"></span></div>
       </div>`,
     okText: "Start download",
     onOk: async () => {
       const { n } = counts();
-      if (!n) return toast("Nothing to download with these settings", "error");
       try {
         await api("/api/downloads", {
           method: "POST",
@@ -423,32 +424,64 @@ async function downloadSelected() {
     },
   });
 
+  const okBtn = document.getElementById("confirmOkBtn");
+  const showRow = (id, on) => {
+    document.getElementById(id).style.display = on ? "" : "none";
+  };
   const render = () => {
     const { n, bytes } = counts();
-    document.getElementById("confirmTitle").textContent = `Download ${plural(n)}`;
+    const subOnly = est.sub_only || 0;
+    const missing = est.missing || 0;
+    document.getElementById("confirmTitle").textContent =
+      n ? `Download ${plural(n)}`
+        : subOnly ? "Only available subtitled" : "Nothing to download";
     document.getElementById("confirmSize").textContent = bytes ? fmtBytes(bytes) : "—";
-    const t = document.getElementById("subOnlyText");
-    if (t) {
-      t.textContent = `${plural(est.sub_only || 0)} only exist with Japanese audio and English subtitles — ` +
-        (allowSubs ? "those will be downloaded subtitled." : "those will be skipped.");
+    okBtn.disabled = !n;
+
+    showRow("missingRow", missing);
+    document.getElementById("missingText").textContent =
+      `${plural(missing)} ha${missing !== 1 ? "ve" : "s"} no ${activeSource} source — will be skipped`;
+
+    showRow("subOnlyRow", subOnly);
+    document.getElementById("subOnlyText").textContent =
+      `${plural(subOnly)} only exist${subOnly !== 1 ? "" : "s"} with Japanese audio and English subtitles — ` +
+      (allowSubs ? "will be downloaded subtitled." : "will be skipped.");
+
+    // Episodes missing in the picked quality come in another one. Name it
+    // for the subtitled ones too, even before they are ticked.
+    const others = { ...est.other_quality };
+    for (const [q, c] of Object.entries(est.sub_only_other_quality || {})) {
+      others[q] = (others[q] || 0) + c;
     }
+    const list = Object.entries(others);
+    showRow("otherQualityRow", list.length);
+    document.getElementById("otherQualityText").textContent =
+      `Not available in ${payload.quality}: ` +
+      list.map(([q, c]) => `${plural(c)} in ${q} instead`).join(", ");
   };
-  const skipChk = document.getElementById("skipSavedChk");
-  if (skipChk) {
-    skipChk.onchange = async () => {
-      skipSaved = skipChk.checked;
-      est = await fetchEstimate();
-      render();
-    };
-  }
-  const chk = document.getElementById("allowSubsChk");
-  if (chk) {
-    chk.onchange = () => {
-      allowSubs = chk.checked;
-      try { localStorage.setItem("allowSubFallback", allowSubs ? "1" : "0"); } catch (e) {}
-      render();
-    };
-  }
+
+  // Only the latest answer counts when the choices change quickly.
+  let latest = 0;
+  const refresh = async () => {
+    const mine = ++latest;
+    okBtn.disabled = true;
+    const fresh = await fetchEstimate();
+    if (mine !== latest) return;
+    est = fresh;
+    render();
+  };
+  const onChange = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.onchange = () => fn(el);
+  };
+  onChange("confirmVersion", (el) => { payload.version = el.value; refresh(); });
+  onChange("confirmQuality", (el) => { payload.quality = el.value; refresh(); });
+  onChange("skipSavedChk", (el) => { skipSaved = el.checked; refresh(); });
+  onChange("allowSubsChk", (el) => {
+    allowSubs = el.checked;
+    try { localStorage.setItem("allowSubFallback", allowSubs ? "1" : "0"); } catch (e) {}
+    render();
+  });
   render();
 }
 
@@ -865,6 +898,7 @@ function confirmDialog({ title, body, okText, onOk }) {
   document.getElementById("confirmBody").innerHTML = body;
   const ok = document.getElementById("confirmOkBtn");
   ok.textContent = okText || "Confirm";
+  ok.disabled = false;
   ok.onclick = () => { closeConfirm(); onOk && onOk(); };
   document.getElementById("confirmModal").classList.add("active");
 }

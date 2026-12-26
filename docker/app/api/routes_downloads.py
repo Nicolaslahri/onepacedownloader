@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from ..core.episode_index import (
     best_source_for,
     is_sub_fallback,
+    other_quality,
     load_episode_index,
 )
 from ..core.models import DownloadEstimate, DownloadRequest
@@ -68,11 +69,17 @@ def estimate(req: DownloadRequest) -> DownloadEstimate:
         if is_sub_fallback(src, req.version):
             est.sub_only += 1
             est.sub_only_bytes += size
+            by_quality = est.sub_only_other_quality
         elif src:
             est.matched += 1
             est.total_bytes += size
+            by_quality = est.other_quality
         else:
             est.missing += 1
+            continue
+        other = other_quality(src, req.quality)
+        if other:
+            by_quality[other] = by_quality.get(other, 0) + 1
     return est
 
 

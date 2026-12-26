@@ -152,6 +152,13 @@ def is_sub_fallback(src: dict | None, version_pref: str) -> bool:
                 and not is_dub(src["version"]))
 
 
+def other_quality(src: dict | None, quality_pref: str) -> str | None:
+    """The quality `src` really has when it isn't the one asked for.
+    Labels that name no resolution (Muhn's "varies") don't count."""
+    quality = (src or {}).get("quality") or ""
+    return quality if quality_rank(quality) and quality != quality_pref else None
+
+
 def best_source_for(ep: dict, kind: str, version_pref: str,
                     quality_pref: str, *,
                     allow_subs: bool = True) -> dict | None:

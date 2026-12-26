@@ -766,6 +766,15 @@ body::before {
   letter-spacing: 0.04em;
 }
 .confirm-summary .val { color: var(--fg); font-weight: 500; }
+.confirm-summary select {
+  padding: 0.2rem 0.4rem;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
 .confirm-summary .sub-only { gap: 1rem; align-items: flex-start; }
 .confirm-summary .sub-only .key { white-space: nowrap; }
 .confirm-summary .sub-only .val {

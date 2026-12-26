@@ -67,6 +67,16 @@ def test_dub_never_becomes_subtitles_without_permission():
     assert dk_idx.is_sub_fallback(s, "English Dub")
 
 
+def test_other_quality_reports_only_a_real_substitution():
+    ep = {"sources": [_src("English Subtitles", "720p", "s720")]}
+    s = dk_idx.best_source_for(ep, "onepace", "English Dub", "480p")
+    assert dk_idx.other_quality(s, "480p") == "720p"
+    assert dk_idx.other_quality(s, "720p") is None
+    assert dk_idx.other_quality({"kind": "muhn"}, "480p") is None
+    assert dk_idx.other_quality({"quality": "varies"}, "480p") is None
+    assert dk_idx.other_quality(None, "480p") is None
+
+
 def test_dedupe_sources_keeps_first_copy_of_a_file():
     srcs = [_src("English Subtitles", "1080p", "x"),
             _src("English Subtitles", "720p", "x"),

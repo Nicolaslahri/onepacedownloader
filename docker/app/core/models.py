@@ -59,6 +59,10 @@ class DownloadEstimate(BaseModel):
     # included in the figures above; added to them when allow_subs is on.
     sub_only: int = 0
     sub_only_bytes: int = 0
+    # Episodes that don't exist in the picked quality, counted by the
+    # quality they come in instead, e.g. {"720p": 3}. Split like the above.
+    other_quality: dict[str, int] = {}
+    sub_only_other_quality: dict[str, int] = {}
 
 
 class UsenetSendRequest(BaseModel):
