@@ -792,6 +792,11 @@ body::before {
   font-weight: 500;
   cursor: pointer;
 }
+.confirm-hint {
+  padding-top: 0.6rem;
+  text-align: right;
+  font-weight: 500;
+}
 .confirm-summary .size-big {
   font-family: var(--f-mono);
   font-size: 1.4rem;
